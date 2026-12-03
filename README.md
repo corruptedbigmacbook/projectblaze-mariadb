@@ -1,0 +1,321 @@
+A project for area 20, "An application that proves the two-engine pattern" for the [MariaDB student database projects, 2026-09](https://mariadb.org/bachelor_hackathon_2026-09/).
+
+# ProjectBlaze — Two-Engine Streetlight Telemetry
+
+ProjectBlaze demonstrates how MariaDB can use two storage engines in one server: **InnoDB for operational data** and **DuckDB for analytical telemetry**.
+
+A Python simulator continuously generates streetlight readings. A Django dashboard retrieves live aggregates using SQL that joins tables belonging to both engines.
+
+The project measures query performance, data freshness, transaction behavior, and the cost of copying telemetry to a separate analytical database.
+
+## Architecture
+
+```text
+Python telemetry simulator
+          |
+          v
+   MariaDB 11.8.10
+   +----------------------------+
+   | InnoDB                     |
+   |   locations                |
+   |   poles                    |
+   |                            |
+   | DuckDB                     |
+   |   readings                 |
+   +----------------------------+
+          |
+          | Cross-engine SQL JOIN
+          v
+    Django JSON API
+          |
+          v
+    Live web dashboard
+```
+
+The application also includes an InnoDB-only comparison table and an experiment using a standalone DuckDB database populated through periodic transfers.
+
+## Why two engines?
+
+InnoDB is used for streetlight locations and pole records because these are operational entities with relationships, foreign keys, and transactional requirements.
+
+DuckDB is used for large analytical telemetry datasets because its column-oriented execution is well suited to aggregation workloads.
+
+The two engines share the MariaDB server and SQL interface. This allows application queries to combine operational metadata and analytical measurements without operating a separate data warehouse.
+
+## Requirements
+
+- Linux x86-64 environment
+- MariaDB 11.8 with the DuckDB storage-engine plugin
+- Python and packages from `requirements.txt`
+- Docker or a local MariaDB installation
+- A web browser for the dashboard
+
+Tested environment:
+
+| Component | Version / environment |
+|---|---|
+| MariaDB | 11.8.10 |
+| MariaDB source revision | `e1b4f63b099fad09649878e168f110a18253e68a` |
+| Container operating system | Ubuntu 24.04 |
+| Development environment | Ubuntu on WSL |
+| Database engines | InnoDB, DuckDB |
+
+### Installing the DuckDB engine
+
+DuckDB must be installed as a **MariaDB storage-engine plugin**. Installing the Python `duckdb` package alone does not provide `ENGINE=DuckDB` inside MariaDB.
+
+Official instructions: [MariaDB DuckDB Storage Engine](https://mariadb.com/docs/server/server-usage/storage-engines/duckdb-storage-engine).
+
+The project was developed using a source-built MariaDB server. To reproduce the source revision, use the MariaDB 11.8 branch and checkout the commit listed above.
+
+The upstream `storage/duckdb/build.sh` helper can install build dependencies and build the plugin. Follow the official instructions to install and load the resulting plugin.
+
+Verify that MariaDB recognizes both engines:
+
+```sql
+SELECT VERSION();
+SHOW ENGINES;
+SHOW STATUS LIKE 'Duckdb_version';
+```
+
+The `DUCKDB` entry in `SHOW ENGINES` must report `YES`.
+
+The Docker container used during development is named `blaze-duckdb-lab`, with host port `3307` forwarded to MariaDB port `3306`. This name is a local convention, not a requirement.
+
+## Install the Python application
+
+From the repository root:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Create a local configuration file from the example:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and configure the database connection and Django secret key. Never commit real passwords or secret keys.
+
+Load its values into your shell:
+
+```bash
+set -a
+source .env
+set +a
+```
+
+The application uses a MariaDB database named `blaze_lab` and a database user named `blaze_sim` by default.
+
+## Create and populate the database
+
+Connect to MariaDB as an administrative user and create the database and application user. Grant the application user access to `blaze_lab`.
+
+```sql
+CREATE DATABASE blaze_lab CHARACTER SET utf8mb4;
+```
+
+From the project directory, import the schema:
+
+```bash
+mariadb blaze_lab < sql/schema.sql
+```
+
+Then import the synthetic demonstration locations and poles:
+
+```bash
+mariadb blaze_lab < sql/seed.sql
+```
+
+When MariaDB runs inside the existing development container, equivalent commands are:
+
+```bash
+sudo docker exec -i blaze-duckdb-lab \
+  mariadb blaze_lab < sql/schema.sql
+
+sudo docker exec -i blaze-duckdb-lab \
+  mariadb blaze_lab < sql/seed.sql
+```
+
+The seed script creates three illustrative poles: `BLZ-001`, `BLZ-002`, and `BLZ-003`.
+
+The schema and seed scripts were successfully tested against a separate fresh database, `blaze_repro_check`.
+
+**Do not rerun the seed script against an already populated database.**
+
+## Run the application
+
+Open separate terminals from the project directory. Activate the Python environment and load the configuration in each terminal.
+
+Start the telemetry simulator:
+
+```bash
+python simulator/generator.py
+```
+
+Start the Django application:
+
+```bash
+python manage.py runserver 8001
+```
+
+Visit:
+
+**http://127.0.0.1:8001/**
+
+The dashboard retrieves updated analytical metrics approximately every five seconds.
+
+The SQL used to generate the dashboard metrics is available in `sql/live_metrics.sql`.
+
+The corresponding JSON endpoint is:
+
+`/api/live-metrics/`
+
+## Database model
+
+| Table | Engine | Responsibility |
+|---|---|---|
+| `locations` | InnoDB | Streetlight location metadata |
+| `poles` | InnoDB | Pole identity, location, status and position |
+| `readings` | DuckDB | Continuously generated telemetry |
+| `readings_innodb` | InnoDB | Analytical performance baseline |
+
+Full definitions are provided in `sql/schema.sql`.
+
+## Benchmark methodology
+
+The project evaluates equivalent analytical workloads against DuckDB and InnoDB.
+
+Measurements used:
+
+- Approximately 100,000 and 1,001,000 reading datasets
+- Three warm-up executions per query
+- Thirty timed executions per engine
+- Alternating engine query order
+- Python's `time.perf_counter()` for timing
+- Median, mean and standard deviation
+
+These are measurements from the test environment, not general performance guarantees.
+
+### Analytical aggregation
+
+| Dataset | DuckDB median | InnoDB median | Speedup |
+|---|---:|---:|---:|
+| Approximately 100K rows | 2.682 ms | 12.263 ms | 4.57× |
+| 1,001,000 rows | 3.872 ms | 122.381 ms | 31.61× |
+
+### Operational metadata JOIN
+
+The hybrid query joins InnoDB pole records with DuckDB readings.
+
+The baseline executes a comparable query with both tables stored in InnoDB.
+
+| Dataset | Hybrid median | InnoDB-only median | Speedup |
+|---|---:|---:|---:|
+| Approximately 100K rows | 10.269 ms | 44.199 ms | 4.30× |
+| 1,001,000 rows | 14.970 ms | 443.934 ms | 29.65× |
+
+The InnoDB comparison query was observed to use a full reading-table scan for the all-poles aggregation. These measurements therefore describe the tested queries and access plans, rather than every possible indexed InnoDB workload.
+
+## Data freshness
+
+The simulator generates telemetry approximately every five seconds.
+
+A 30-sample freshness experiment queried the latest visible telemetry while new readings were arriving.
+
+Results are stored in:
+
+`benchmarks/results/live_freshness.csv`
+
+### Separate analytical store
+
+A second experiment periodically transferred newly generated readings from MariaDB into a separate standalone DuckDB database.
+
+| Measurement | Result |
+|---|---:|
+| Transfer interval | Approximately 20 seconds |
+| Samples | 30 |
+| Median additional staleness | 10.013 seconds |
+
+Results are stored in:
+
+`benchmarks/results/external_store_freshness.csv`
+
+This measures additional staleness caused by the configured transfer schedule. It does not represent every external analytical architecture.
+
+## Transaction experiments
+
+`sql/rollback_test.sql` tests explicit transaction operations involving both engines.
+
+Observed results:
+
+| Operation | InnoDB | DuckDB |
+|---|---|---|
+| Committed insert | Persisted | Persisted |
+| Rolled-back insert | Absent | Absent |
+
+In a separate observation, a DuckDB insert was not visible inside the same transaction before commit, whereas the InnoDB insert was visible.
+
+MariaDB's DuckDB plugin can buffer DML operations until commit, explaining this difference.
+
+These observations verify the behavior of our tested transaction sequence. They do not prove crash-safe distributed atomicity.
+
+## Testing
+
+Run Django unit tests:
+
+```bash
+python manage.py test dashboard
+```
+
+Run the MariaDB integration tests when the database and plugin are available:
+
+```bash
+RUN_MARIADB_TESTS=1 python manage.py test dashboard
+```
+
+These tests verify the API response and execution of the real cross-engine metrics query.
+
+## Project structure
+
+```text
+benchmarks/       Performance and freshness experiments
+blaze/            Django project configuration
+dashboard/        Dashboard API, views and tests
+docs/             Experimental findings
+simulator/        Continuous telemetry generator
+sql/              Database schema, seed, queries and transaction test
+templates/        Dashboard HTML templates
+README.md         Project guide
+requirements.txt  Python dependencies
+.env.example      Example local configuration
+```
+
+## Limitations and lessons learned
+
+- The DuckDB storage engine is a separately installed MariaDB plugin, so reproducing the environment is more involved than installing standard MariaDB alone.
+- Some MariaDB functions are not compatible with DuckDB query pushdown. For example, `TIMESTAMPDIFF()` caused an error in the original analytical query.
+- DuckDB primary-key declarations in this integration do not provide the same uniqueness enforcement as InnoDB.
+- DuckDB's default DML buffering affects read-after-write visibility inside transactions.
+- Benchmark results vary with data volume, query shape, optimizer choices, hardware and server configuration.
+- The external-store comparison uses a periodic batch-transfer design rather than a production streaming architecture.
+- The implementation is an educational demonstration, not a production-ready streetlight monitoring service.
+
+## Conclusions
+
+For this workload, storing operational records in InnoDB and analytical readings in DuckDB allowed one MariaDB server to serve both transactional and analytical purposes.
+
+The hybrid approach substantially improved the measured aggregate-query performance over the tested InnoDB-only baseline. It also avoided the additional freshness delay introduced by our periodic external-copy job.
+
+The trade-off is greater storage-engine complexity, plugin installation requirements, differing transaction visibility behavior, and SQL compatibility limitations.
+
+The two-engine pattern is most attractive when an application needs frequent analytical queries over large datasets while retaining transactional operational records in the same SQL system.
+
+## References
+
+- [MariaDB Student Database Projects — Area 20](https://mariadb.org/bachelor_hackathon_2026-09/)
+- [MariaDB DuckDB Storage Engine documentation](https://mariadb.com/docs/server/server-usage/storage-engines/duckdb-storage-engine)
+- [MariaDB Server source](https://github.com/MariaDB/server)

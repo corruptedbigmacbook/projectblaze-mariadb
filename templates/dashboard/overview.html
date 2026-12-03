@@ -1,0 +1,274 @@
+{% extends 'dashboard/base.html' %}
+
+{% block head %}
+
+<style>
+body {
+    background-color: #f5f6f8;
+}
+
+.overview-content {
+    padding: 32px;
+    background-color: #f5f6f8;
+    min-height: 100vh;
+}
+
+.overview-title {
+    font-size: 1.7rem;
+    font-weight: 600;
+    color: #212529;
+}
+
+.dashboard-card {
+    border: 1px solid #e3e6e9;
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.dashboard-card-header {
+    background: white;
+    border-bottom: 1px solid #eceff1;
+    padding: 18px 20px;
+
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.dashboard-card-header h5 {
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.stat-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: #7c8792;
+}
+
+.stat-value {
+    font-size: 2rem;
+    font-weight: 600;
+    color: #212529;
+}
+
+.stat-footer {
+    margin-top: 8px;
+    font-size: 0.82rem;
+    color: #8a939c;
+}
+
+.status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-bottom: 8px;
+}
+
+.dashboard-link {
+    color: #3867d6;
+    text-decoration: none;
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.dashboard-link:hover {
+    text-decoration: underline;
+}
+
+
+/* Alert table */
+
+.dashboard-table th {
+    border-top: none;
+    background-color: #fafbfc;
+    color: #808994;
+
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+
+    padding: 12px 20px;
+}
+
+.dashboard-table td {
+    padding: 15px 20px;
+    font-size: 0.88rem;
+    border-color: #eef0f2;
+}
+
+.alert-critical {
+    background-color: #fde8e8;
+    color: #b42318;
+}
+
+.alert-warning {
+    background-color: #fff3d6;
+    color: #9a6700;
+}
+
+.alert-offline {
+    background-color: #eceff2;
+    color: #56606a;
+}
+
+
+/* Health */
+
+.health-item {
+    margin-bottom: 25px;
+    font-size: 0.9rem;
+}
+
+.health-item .progress {
+    height: 5px;
+    background-color: #edf0f2;
+}
+
+
+/* Maintenance */
+
+.maintenance-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    padding: 14px 0;
+    border-bottom: 1px solid #eef0f2;
+
+    font-size: 0.9rem;
+}
+
+.maintenance-dot {
+    display: inline-block;
+
+    width: 8px;
+    height: 8px;
+
+    margin-right: 10px;
+
+    border-radius: 50%;
+}
+
+
+/* Activity */
+
+.activity-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+
+    padding: 16px 0;
+
+    border-bottom: 1px solid #eef0f2;
+
+    font-size: 0.88rem;
+}
+
+.activity-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-top: 7px;
+    flex-shrink: 0;
+}
+
+
+</style>
+{% endblock %}
+
+
+
+
+{% block content %}
+
+<main class="overview-content">
+
+    <h2 class="overview-title">Live Pole Telemetry</h2>
+    <p id="refresh-status" class="text-muted">
+    Waiting for telemetry...
+</p>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Pole</th>
+                <th>Readings</th>
+                <th>Average Battery</th>
+                <th>Average Lamp Power</th>
+            </tr>
+        </thead>
+
+        <tbody id="metrics-body">
+            {% for metric in metrics %}
+            <tr>
+                <td>{{ metric.pole_code }}</td>
+                <td>{{ metric.reading_count }}</td>
+                <td>{{ metric.avg_battery }}%</td>
+                <td>{{ metric.avg_lamp_power_w }} W</td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="4">No telemetry available.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+</main>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    async function refreshMetrics() {
+        try {
+            const response = await fetch(
+                "{% url 'live-metrics' %}",
+                { cache: "no-store" }
+            );
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+
+            const tbody = document.getElementById("metrics-body");
+
+tbody.replaceChildren();
+
+for (const metric of data.metrics) {
+    const row = document.createElement("tr");
+
+    const values = [
+        metric.pole_code,
+        metric.reading_count,
+        `${metric.avg_battery}%`,
+        `${metric.avg_lamp_power_w} W`
+    ];
+
+    for (const value of values) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+    }
+
+    tbody.appendChild(row);
+}
+
+document.getElementById("refresh-status").textContent =
+    `Last updated: ${new Date().toLocaleTimeString()}`;
+
+        } catch (error) {
+            console.error("Telemetry refresh failed:", error);
+        }
+    }
+
+    refreshMetrics();
+    setInterval(refreshMetrics, 5000);
+</script>
+{% endblock %}
+
+
