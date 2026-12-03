@@ -319,3 +319,11 @@ The two-engine pattern is most attractive when an application needs frequent ana
 - [MariaDB Student Database Projects — Area 20](https://mariadb.org/bachelor_hackathon_2026-09/)
 - [MariaDB DuckDB Storage Engine documentation](https://mariadb.com/docs/server/server-usage/storage-engines/duckdb-storage-engine)
 - [MariaDB Server source](https://github.com/MariaDB/server)
+
+
+## License
+
+This project's original code is licensed under the MIT License.
+See [LICENSE](LICENSE) for details.
+
+Third-party software and assets retain their respective licenses.
