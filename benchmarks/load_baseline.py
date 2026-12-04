@@ -2,12 +2,12 @@ import os
 import pymysql
 
 connection = pymysql.connect(
-    host="127.0.0.1",
-    port=3307,
-    user="blaze_sim",
+    host=os.getenv("BLAZE_DB_HOST", "127.0.0.1"),
+    port=int(os.getenv("BLAZE_DB_PORT", "3307")),
+    user=os.getenv("BLAZE_DB_USER", "blaze_sim"),
     password=os.environ["BLAZE_DB_PASSWORD"],
-    database="blaze_lab",
-    autocommit=False,
+    database=os.getenv("BLAZE_DB_NAME", "blaze_lab"),
+    cursorclass=pymysql.cursors.DictCursor,
 )
 
 try:

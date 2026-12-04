@@ -65,7 +65,7 @@ These results do not prove crash-safe atomicity.
 - InnoDB benchmark used a primary key and later a pole_id index.
 - EXPLAIN showed a full scan for the all-poles JOIN even after
   adding the pole_id index.
-- No separate-warehouse benchmark has been completed yet.
+- A periodic external-store freshness comparison was completed, showing 10.013 seconds of median additional staleness. A full separate-warehouse performance benchmark was not performed.
 - Only a limited set of analytical queries was benchmarked.
 - Query execution timing does not measure dashboard rendering.
 ```

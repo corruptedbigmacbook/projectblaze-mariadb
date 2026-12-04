@@ -3,6 +3,8 @@ import os
 import time
 import statistics
 import pymysql
+import csv
+from pathlib import Path
 
 queries = {
     "DuckDB": """
@@ -24,14 +26,14 @@ queries = {
 }
 
 times = {"DuckDB": [], "InnoDB": []}
-
+records = []
 connection = pymysql.connect(
-    host="127.0.0.1",
-    port=3307,
-    user="blaze_sim",
+    host=os.getenv("BLAZE_DB_HOST", "127.0.0.1"),
+    port=int(os.getenv("BLAZE_DB_PORT", "3307")),
+    user=os.getenv("BLAZE_DB_USER", "blaze_sim"),
     password=os.environ["BLAZE_DB_PASSWORD"],
-    database="blaze_lab",
-    autocommit=True
+    database=os.getenv("BLAZE_DB_NAME", "blaze_lab"),
+    cursorclass=pymysql.cursors.DictCursor,
 )
 
 try:
@@ -59,6 +61,7 @@ try:
 
                 elapsed = (time.perf_counter() - start) * 1000
                 times[engine].append(elapsed)
+                records.append((i + 1, engine, elapsed))
 
     for engine, measurements in times.items():
         print(f"\n{engine}")
@@ -68,3 +71,17 @@ try:
 
 finally:
     connection.close()
+
+results_dir = Path(__file__).resolve().parent / "results"
+results_dir.mkdir(parents=True, exist_ok=True)
+
+output = results_dir / f"{Path(__file__).stem}_raw.csv"
+
+with output.open("w", newline="", encoding="utf-8") as file:
+    writer = csv.writer(file, lineterminator="\n")
+    writer.writerow(["run", "engine", "elapsed_ms"])
+
+    for run, engine, elapsed in records:
+        writer.writerow([run, engine, f"{elapsed:.6f}"])
+
+print(f"Raw measurements saved to {output}")

@@ -34,6 +34,16 @@ Python telemetry simulator
 
 The application also includes an InnoDB-only comparison table and an experiment using a standalone DuckDB database populated through periodic transfers.
 
+## Application Screenshots
+
+### Live telemetry dashboard
+
+![ProjectBlaze dashboard](docs/screenshots/dashboard.png)
+
+### MariaDB storage engines
+
+![InnoDB and DuckDB engines](docs/screenshots/mariadb-engines.png)
+
 ## Why two engines?
 
 InnoDB is used for streetlight locations and pole records because these are operational entities with relationships, foreign keys, and transactional requirements.
@@ -200,25 +210,47 @@ Measurements used:
 
 These are measurements from the test environment, not general performance guarantees.
 
-### Analytical aggregation
 
-| Dataset | DuckDB median | InnoDB median | Speedup |
+### Analytical aggregation benchmark
+
+The same aggregation workload was executed against
+1,001,000 readings in each storage engine.
+
+Three warm-up executions were followed by 30 timed
+executions per engine.
+
+| Engine | Median (ms) | Mean (ms) | Std. dev. (ms) |
 |---|---:|---:|---:|
-| Approximately 100K rows | 2.682 ms | 12.263 ms | 4.57× |
-| 1,001,000 rows | 3.872 ms | 122.381 ms | 31.61× |
+| DuckDB | 3.858 | 4.027 | 0.979 |
+| InnoDB | 111.573 | 112.219 | 3.970 |
 
-### Operational metadata JOIN
+**Median speedup: 28.92x**
 
-The hybrid query joins InnoDB pole records with DuckDB readings.
+Raw measurements:
+`benchmarks/results/measure_queries_raw.csv`
 
-The baseline executes a comparable query with both tables stored in InnoDB.
+### Cross-engine JOIN benchmark
 
-| Dataset | Hybrid median | InnoDB-only median | Speedup |
+The hybrid query joins InnoDB pole records with
+DuckDB telemetry. The comparison query joins
+InnoDB pole records with InnoDB telemetry.
+
+| Architecture | Median (ms) | Mean (ms) | Std. dev. (ms) |
 |---|---:|---:|---:|
-| Approximately 100K rows | 10.269 ms | 44.199 ms | 4.30× |
-| 1,001,000 rows | 14.970 ms | 443.934 ms | 29.65× |
+| InnoDB + DuckDB | 14.401 | 14.826 | 1.899 |
+| InnoDB only | 433.537 | 434.042 | 7.616 |
 
-The InnoDB comparison query was observed to use a full reading-table scan for the all-poles aggregation. These measurements therefore describe the tested queries and access plans, rather than every possible indexed InnoDB workload.
+**Median speedup: 30.11x**
+
+Raw measurements:
+`benchmarks/results/measure_joins_raw.csv`
+
+These results reflect the tested queries, dataset,
+MariaDB version, execution plans, and hardware.
+They do not establish that DuckDB is faster than
+InnoDB for every workload.
+
+
 
 ## Data freshness
 

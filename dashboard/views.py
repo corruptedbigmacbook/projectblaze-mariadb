@@ -1,5 +1,5 @@
 from django.shortcuts import render
-from .models import Pole
+
 from django.conf import settings
 import os
 import pymysql
@@ -11,13 +11,13 @@ def get_live_metrics():
     query = sql_path.read_text(encoding="utf-8")
 
     connection = pymysql.connect(
-        host="127.0.0.1",
-        port=3307,
-        user="blaze_sim",
-        password=os.environ["BLAZE_DB_PASSWORD"],
-        database="blaze_lab",
-        cursorclass=pymysql.cursors.DictCursor,
-    )
+    host=os.getenv("BLAZE_DB_HOST", "127.0.0.1"),
+    port=int(os.getenv("BLAZE_DB_PORT", "3307")),
+    user=os.getenv("BLAZE_DB_USER", "blaze_sim"),
+    password=os.environ["BLAZE_DB_PASSWORD"],
+    database=os.getenv("BLAZE_DB_NAME", "blaze_lab"),
+    cursorclass=pymysql.cursors.DictCursor,
+)
 
     try:
         with connection.cursor() as cursor:
