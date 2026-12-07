@@ -34,6 +34,19 @@ Python telemetry simulator
 
 The application also includes an InnoDB-only comparison table and an experiment using a standalone DuckDB database populated through periodic transfers.
 
+### Dual-engine write workflow
+
+Every telemetry batch performs two database operations using the same MariaDB connection and transaction:
+
+1. Inserts generated streetlight readings into the DuckDB-backed `readings` table.
+2. Updates `last_seen_at` for the corresponding poles in the InnoDB-backed `poles` table.
+
+Both operations are followed by one transaction commit. The simulator attempts a rollback if a database operation fails.
+
+In the verified experiment, all three poles had identical `last_seen_at` and latest-reading timestamps across the two engines.
+
+This demonstrates normal successful write behavior across the two storage engines, but does not establish crash-safe cross-engine atomicity.
+
 ## Application Screenshots
 
 ### Live telemetry dashboard
@@ -69,6 +82,103 @@ Tested environment:
 | Container operating system | Ubuntu 24.04 |
 | Development environment | Ubuntu on WSL |
 | Database engines | InnoDB, DuckDB |
+
+
+
+## Quick Start — Docker Compose (Recommended)
+
+ProjectBlaze provides a Docker Compose setup that recreates the MariaDB database with InnoDB and the DuckDB storage-engine plugin.
+
+The setup was verified on Ubuntu under WSL using MariaDB 11.8.10.
+
+### 1. Configure the environment
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set your database password, MariaDB root password and Django secret key.
+
+The default database port is `3307`. Change `BLAZE_DB_PORT` if that port is occupied.
+
+### 2. Start MariaDB
+
+```bash
+sudo docker compose up --build -d
+```
+
+On first initialization, Docker Compose creates the MariaDB database, imports `sql/schema.sql`, and runs `sql/seed.sql`.
+
+The schema includes InnoDB operational tables and DuckDB analytical tables.
+
+### 3. Verify both engines
+
+```bash
+sudo docker compose exec db mariadb -u root -p blaze_lab
+```
+
+Enter the root password configured in `.env`.
+
+Execute:
+
+```sql
+SELECT VERSION();
+SHOW ENGINES;
+SHOW TABLES;
+SELECT COUNT(*) FROM poles;
+```
+
+The expected result is MariaDB 11.8.10, DuckDB support enabled, four application tables, and three demonstration poles.
+
+### 4. Install Python dependencies
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Load the environment variables:
+
+```bash
+set -a
+source .env
+set +a
+```
+
+### 5. Run the application
+
+In one terminal:
+
+```bash
+python simulator/generator.py
+```
+
+In a second terminal, with the same environment variables loaded:
+
+```bash
+python manage.py runserver 8001
+```
+
+Open http://127.0.0.1:8001/ to watch the telemetry dashboard update.
+
+### 6. Run tests
+
+```bash
+python manage.py test dashboard
+RUN_MARIADB_TESTS=1 python manage.py test dashboard
+```
+
+The integration test executes the real cross-engine analytical query.
+
+### Verified reproduction
+
+This process was tested against a fresh Docker Compose database. The container successfully loaded the DuckDB engine, initialized all four tables, received simulated telemetry, and passed the MariaDB integration test.
+
+Docker Compose uses a persistent database volume. Initialization SQL scripts run on first initialization of an empty database, not on every container restart.
+
+The original performance benchmarks were conducted using a separately source-built MariaDB environment. The Docker Compose installation is a second, independently tested setup, not an identical reproduction of that source build.
+
 
 ### Installing the DuckDB engine
 

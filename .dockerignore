@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.git
+.venv
+env
+db.sqlite3
+**/*.duckdb
+**/*.duckdb.wal
+**/__pycache__
+**/*.pyc

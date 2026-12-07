@@ -17,7 +17,7 @@ connection = pymysql.connect(
 
 with connection.cursor() as cursor:
     cursor.execute("SELECT id FROM poles ORDER BY id")
-    pole_ids = [row[0] for row in cursor.fetchall()]
+    pole_ids = [row["id"] for row in cursor.fetchall()]
 
 battery_levels = {pole_id: 75.0 for pole_id in pole_ids}
 
@@ -56,9 +56,9 @@ try:
                 round(lux, 2),
                 round(random.uniform(28, 42), 2),
             ))
-
-        with connection.cursor() as cursor:
-            cursor.executemany(
+        try:
+            with connection.cursor() as cursor:
+                cursor.executemany(
                 """
                 INSERT INTO readings (
                     pole_id, timestamp, battery_level, led_status,
@@ -69,8 +69,22 @@ try:
                 """,
                 readings,
             )
+                cursor.executemany(
+    """
+    UPDATE poles
+    SET last_seen_at = %s
+    WHERE id = %s
+    """,
+    [(timestamp, pole_id) for pole_id in pole_ids],
 
-        connection.commit()
+)
+                connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+
+
+
         print(f"Inserted {len(readings)} readings at {now.isoformat()}")
         time.sleep(5)
 

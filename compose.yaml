@@ -1,0 +1,17 @@
+services:
+  db:
+    build: .
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Set root password}
+      MARIADB_DATABASE: blaze_lab
+      MARIADB_USER: blaze_sim
+      MARIADB_PASSWORD: ${BLAZE_DB_PASSWORD:?Set database password}
+    ports:
+      - "127.0.0.1:${BLAZE_DB_PORT:-3307}:3306"
+    volumes:
+      - blaze_data:/var/lib/mysql
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./sql/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+
+volumes:
+  blaze_data:
